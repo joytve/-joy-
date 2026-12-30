@@ -5,14 +5,6 @@ GitHub Actions에서 주기적으로 실행되어 6개 게임(명조, 젠존제,
 아주르 프로밀리아, 실버 팰리스)의 현재/예정 픽업 정보를 자동 수집하고,
 웹사이트가 읽어갈 `data.json` 및 캐시 이미지를 생성합니다.
 
-핵심 동작 방식:
-1. Gemini API (Google Search 그라운딩 활성화)를 이용해 6개 게임의 최신 한국 서버(KST)
-   픽업 일정, 캐릭터/전용 무기 정보, 배너 이미지 URL을 실시간 검색 후 JSON으로 추출합니다.
-2. 수집된 배너 이미지는 핫링크 차단(엑스박스)을 막기 위해 `assets/banners/` 폴더에
-   직접 다운로드하여 로컬 경로로 저장합니다.
-3. 특정 게임의 수집이 일시적으로 실패하더라도 기존 `data.json`의 해당 게임 데이터를
-   보존하는 Fallback(안전장치)을 적용합니다.
-
 필요 환경변수:
 - GEMINI_API_KEY: Google AI Studio에서 무료로 발급받은 Gemini API 키
 """
@@ -100,11 +92,9 @@ def extract_json_block(text: str) -> Optional[Any]:
     """AI 응답 텍스트에서 순수 JSON 배열/객체만 안전하게 추출합니다."""
     if not text:
         return None
-    # ```json ... ``` 코드 블록 우선 탐색
     fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
     candidate = fenced.group(1).strip() if fenced else text.strip()
 
-    # 대괄호 [ ... ] 영역 추출
     start_idx = candidate.find("[")
     end_idx = candidate.rfind("]")
     if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
@@ -120,13 +110,11 @@ def extract_json_block(text: str) -> Optional[Any]:
 def cache_banner_image(image_url: str, pickup_id: str) -> str:
     """
     외부 일러스트 URL을 다운로드하여 `assets/banners/` 폴더에 로컬 저장합니다.
-    핫링크 차단이나 원본 삭제 시에도 웹사이트에서 이미지가 깨지지 않게 보호합니다.
     실패하면 빈 문자열을 반환해 웹사이트가 자동으로 테마 아트워크를 그리도록 합니다.
     """
     if not image_url or not image_url.startswith(("http://", "https://")):
         return ""
 
-    # 이미 로컬 캐시 경로인 경우 그대로 유지
     if image_url.startswith("./assets/banners/"):
         return image_url
 
@@ -156,7 +144,6 @@ def cache_banner_image(image_url: str, pickup_id: str) -> str:
         filename = f"{re.sub(r'[^a-zA-Z0-9_-]', '', pickup_id)}_{safe_hash}{ext}"
         filepath = BANNER_DIR / filename
 
-        # 최대 5MB까지만 저장
         data = resp.content
         if len(data) > 5 * 1024 * 1024 or len(data) < 1024:
             return ""
@@ -236,7 +223,6 @@ JSON 스키마 예시:
 
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        # Google Search 실시간 그라운딩 활성화
         "tools": [{"google_search": {}}],
         "generationConfig": {
             "temperature": 0.1,
@@ -270,7 +256,6 @@ JSON 스키마 예시:
             if not featured or not is_valid_iso_datetime(start) or not is_valid_iso_datetime(end):
                 continue
 
-            # 이미 종료된 픽업 필터링
             end_dt = datetime.fromisoformat(end.replace("Z", "+09:00"))
             if end_dt <= now_kst:
                 continue
@@ -342,13 +327,11 @@ def main() -> None:
             updated_games.append(gid)
             print(f"   [OK] {len(new_items)}개 픽업 갱신 완료")
         else:
-            # Fallback: 수집 실패 시 기존 data.json의 해당 게임 데이터 유지
             prev_items = [p for p in existing_pickups if p.get("gameId") == gid]
             merged_pickups.extend(prev_items)
             fallback_games.append(gid)
             print(f"   [FALLBACK] 기존 데이터 {len(prev_items)}개 유지")
 
-    # 최종 data.json 구조 생성
     output_payload = {
         "lastAutoSync": now_kst.isoformat(),
         "source": "github-actions-gemini-search-bot",
